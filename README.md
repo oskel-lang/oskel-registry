@@ -97,6 +97,36 @@ per package name. If two requirements cannot be satisfied at once, resolution
 fails and names the version it already selected and the requirement that
 rejects it. Publish a compatible release, or relax the requirements.
 
+## Scaling
+
+The whole tree is cloned, so the cost of `oskelp add` grows with the number of
+packages published. Measured on a synthetic registry of 300 packages x 3
+versions (67 MB of source, 10 commits):
+
+| step | cost |
+| --- | --- |
+| first clone, as `oskelp` does it today | 43 MB, ~1.2 s |
+| refresh after one publish (`git fetch`) | ~26 ms, +0.1 MB — the fetch is incremental |
+| disk for the clone | 43 MB per project (`.oskel/registry/<sha256>`) |
+
+Two things are worth stating precisely, because they decide what to fix:
+
+- The recurring cost is **not** the refresh: `git fetch` transfers only the new
+  objects. The cost is the first clone and the working tree, which is why a CI
+  job that resolves ten dependencies pays for all three hundred.
+- The tree **is** already an index. `git ls-tree` lists every package and
+  version from tree objects alone — 301 packages in 3 ms with no file
+  materialised and no blob downloaded. A `index.json` beside it would be
+  derived state that a publisher has to regenerate, and a package published
+  without regenerating it would be invisible.
+
+So the fix belongs in the client, not in this repository's format: a shallow,
+blob-filtered clone (`git clone --depth 1 --filter=blob:none --sparse`) plus a
+sparse checkout of the resolved versions takes the same registry from 43 MB to
+1.3 MB, lists packages in 3 ms, and fetches one package's sources in 78 ms.
+Until `oskelp` does that, keep the registry small enough that the clone is
+cheap.
+
 ## Status
 
 This registry is maintained by the Oskel project and is early. Known
