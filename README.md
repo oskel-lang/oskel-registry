@@ -99,33 +99,49 @@ rejects it. Publish a compatible release, or relax the requirements.
 
 ## Scaling
 
-The whole tree is cloned, so the cost of `oskelp add` grows with the number of
-packages published. Measured on a synthetic registry of 300 packages x 3
-versions (67 MB of source, 10 commits):
+The cost of `oskelp add` used to grow with the number of packages published,
+because the whole tree was cloned. `oskelp` now clones a registry **shallow,
+blob-filtered and sparse** and reads its index from the Git tree itself, so
+publishing more packages does not make a clone more expensive to *use*.
+
+Measured on a registry of 300 packages x 3 versions (54.9 MB of source, one
+commit):
 
 | step | cost |
 | --- | --- |
-| first clone, as `oskelp` does it today | 43 MB, ~1.2 s |
-| refresh after one publish (`git fetch`) | ~26 ms, +0.1 MB — the fetch is incremental |
-| disk for the clone | 43 MB per project (`.oskel/registry/<sha256>`) |
+| clone as a reader | 371 KiB packed, 842 KB of working tree (the 900 manifests), 2 s |
+| the same clone before the change | 424 KiB packed, 54.9 MB of working tree |
+| objects downloaded | 3902 of 4802 — every tree and manifest, no source blob |
+| `search` (list 300 packages) | milliseconds, no package content fetched |
+| `add` one package | one version's sources, nothing else |
+| refresh after a publish | incremental; the clone is reused, not rebuilt |
 
 Two things are worth stating precisely, because they decide what to fix:
 
 - The recurring cost is **not** the refresh: `git fetch` transfers only the new
-  objects. The cost is the first clone and the working tree, which is why a CI
-  job that resolves ten dependencies pays for all three hundred.
-- The tree **is** already an index. `git ls-tree` lists every package and
-  version from tree objects alone — 301 packages in 3 ms with no file
-  materialised and no blob downloaded. A `index.json` beside it would be
-  derived state that a publisher has to regenerate, and a package published
-  without regenerating it would be invisible.
+  objects. The cost was the first clone and the working tree, which is why a CI
+  job that resolves ten dependencies paid for all three hundred.
+- The tree **is** the index. `git ls-tree` lists every package and version from
+  tree objects alone — 301 packages in 3 ms with no file materialised and no
+  blob downloaded. An `index.json` beside it would be derived state that a
+  publisher has to regenerate, and a package published without regenerating it
+  would be invisible. A tree cannot disagree with the content it describes.
 
-So the fix belongs in the client, not in this repository's format: a shallow,
-blob-filtered clone (`git clone --depth 1 --filter=blob:none --sparse`) plus a
-sparse checkout of the resolved versions takes the same registry from 43 MB to
-1.3 MB, lists packages in 3 ms, and fetches one package's sources in 78 ms.
-Until `oskelp` does that, keep the registry small enough that the clone is
-cheap.
+**Readers are sparse, publishers are full.** A sparse clone carries the
+manifests and the yank markers, not the package sources, so `oskelp publish` and
+`oskelp yank` refuse it by name. Publishing is a normal `git clone` of this
+repository plus `oskelp publish --registry <clone>`:
+
+```sh
+git clone https://github.com/oskel-lang/oskel-registry registry
+oskelp publish --registry registry
+git -C registry add -A && git -C registry commit -m "publish <name> <version>"
+git -C registry push
+```
+
+A local `file://` registry honours the blob filter only when
+`uploadpack.allowFilter` is set; without it Git answers a full clone, which is
+slower but correct.
 
 ## Status
 
