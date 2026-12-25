@@ -48,17 +48,23 @@ file the manifest names). `tests/`, `benches/`, `samples/`, `target/` and
 
 ## Publishing
 
-`oskelp publish` writes to a directory, never to a Git URL: publishing has no
-authentication model yet, so the tool refuses to push. The flow is a clone, a
-publish and a commit:
+`oskelp publish` writes to a directory, never to a Git URL. Pushing is the
+publisher's job because **the credentials are Git's**: `--commit` records the
+write in your clone and `--push` sends it, so publishing is one command and
+`oskelp` never asks for a token.
 
 ```sh
 git clone https://github.com/oskel-lang/oskel-registry
 cd <your-package>
-oskelp publish --registry ../oskel-registry
-cd ../oskel-registry
-git add . && git commit -m "osklog 0.1.0" && git push
+oskelp publish --registry ../oskel-registry --push
 ```
+
+`--commit` records exactly the version directory it wrote, so another change in
+your clone stays uncommitted instead of riding along; the subject is
+`publish <name> <version>` (`--message` names another). `--push` implies
+`--commit` and pushes the clone's current branch to its upstream. Without the
+flags the copy is written and left uncommitted, for a publisher who wants to
+review it first.
 
 `publish` runs the package's annotation processors first, so the published
 `src/` carries the generated modules a consumer imports.
@@ -77,7 +83,7 @@ the same repository and commit and needs `git` and network access.
 ## Yanking
 
 ```sh
-oskelp yank <name> --version <v> [--undo] --registry <clone>
+oskelp yank <name> --version <v> [--undo] --registry <clone> [--push]
 ```
 
 `yank` writes the `.yanked` marker. New selections (`add`, `update`,
